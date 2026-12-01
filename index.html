@@ -73,6 +73,11 @@ main{padding:4px 12px calc(30px + var(--safe-b))}
 .offline{background:#fff4d6;color:#8a5a00;font-size:13px;text-align:center;padding:6px}
 .loading{color:var(--ink2);text-align:center;padding:30px}
 /* scores */
+.calc{color:#0b6e99;font-weight:700}.calc.miss{color:#b26a00;font-weight:600}
+.chips2{display:flex;gap:6px;overflow-x:auto;margin:6px 0 10px}.chips2 button{flex:none;border:1px solid var(--line);background:#fff;border-radius:18px;padding:7px 13px;font-weight:700}.chips2 button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.prg{font-weight:800;margin:14px 0 4px;font-size:14px;color:var(--ink2);text-transform:uppercase;letter-spacing:.4px}
+.prr{display:flex;justify-content:space-between;width:100%;border:0;border-bottom:1px solid #eee;background:none;padding:12px 2px;font:inherit;color:inherit;text-align:left}
+.pgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:6px 0 4px}.pgrid div{background:#f6f6f4;border-radius:10px;padding:8px}.pgrid small{display:block;color:var(--ink2);font-size:12px}
 .bmeta{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .bmeta span{font-size:12px;background:rgba(255,255,255,.75);border:1px solid rgba(0,0,0,.08);border-radius:10px;padding:2px 8px;color:var(--ink2)}
 .bact{display:flex;gap:8px;margin-top:10px}
@@ -226,7 +231,7 @@ function boot(){
 function render(){
   var progs=S.me.programmes||[];
   var h='<header><div class="hrow"><img class="hlogo" src="icons/logo-blanc.png" alt="ON-MOVE"><div class="spacer"></div>'+
-    '<button class="ibtn" id="bm" aria-label="Benchmarks">🏆</button><button class="ibtn" id="rf" aria-label="Actualiser">↻</button><button class="ibtn" id="ac" aria-label="Mon compte">☰</button></div>'+
+    '<button class="ibtn" id="bm" aria-label="Mes PRs">🏆</button><button class="ibtn" id="rf" aria-label="Actualiser">↻</button><button class="ibtn" id="ac" aria-label="Mon compte">☰</button></div>'+
     (progs.length>1?'<div class="progs">'+progs.map(function(p){ return '<button class="pchip'+(p.id===S.prog?' on':'')+'" data-p="'+esc(p.id)+'"><i style="background:'+esc(p.couleur)+'"></i>'+esc(p.nom)+'</button>'; }).join('')+'</div>':
      (progs[0]?'<div class="progs"><span class="pchip on"><i style="background:'+esc(progs[0].couleur)+'"></i>'+esc(progs[0].nom)+'</span></div>':''))+
     '</header>'+(S.online?'':'<div class="offline">Hors ligne : affichage des données déjà chargées</div>');
@@ -263,7 +268,7 @@ function drawDay(){
   var d=S.week.days[S.day], ds=d.date;
   var h='<div class="dtitle">'+JOURS_L[S.day]+' '+dnum(ds)+' '+MOIS[mi(ds)]+'</div>';
   if(!d.blocs.length) h+='<div class="empty"><b>Repos</b>Pas de séance programmée ce jour-là.</div>';
-  else h+=d.blocs.map(function(b){ return '<div class="bloc t-'+esc(b.type)+'">'+(b.titre?'<div class="bt">'+linkify(b.titre)+'</div>':'')+(b.contenu?'<div class="bc">'+linkify(b.contenu)+'</div>':'')+
+  else h+=d.blocs.map(function(b){ return '<div class="bloc t-'+esc(b.type)+'">'+(b.titre?'<div class="bt">'+linkify(b.titre)+'</div>':'')+(b.contenu?'<div class="bc">'+calcText(linkify(b.contenu),b,S.week)+'</div>':'')+
     (b.tips?'<details class="tips"><summary>Coaching tips</summary><div>'+linkify(b.tips)+'</div></details>':'')+meta(b)+'</div>'; }).join('');
   m.innerHTML=h;
   [].forEach.call(m.querySelectorAll('[data-res]'),function(x){ x.onclick=function(){ resultSheet(x.getAttribute('data-res')); }; });
@@ -276,10 +281,47 @@ function drawDay(){
     else { if(S.day>0){ S.day--; drawDays(); drawDay(); } else { goWeek(add(S.monday,-7)); S.day=6; } } },{passive:true}); })();
 
 
+  /* ---------- Calcul des charges (% PR) et allures (% VMA) ---------- */
+function fmtNum(n) { return String(Math.round(n * 10) / 10).replace('.', ','); }
+function fmtPace(sPerKm) { var m = Math.floor(sPerKm / 60), s = Math.round(sPerKm % 60); if (s === 60) { m++; s = 0; } return m + '\'' + (s < 10 ? '0' : '') + s; }
+function fmtDur(sec) { sec = Math.round(sec); var m = Math.floor(sec / 60), s = sec % 60; return (m ? m + '\'' : '') + (s < 10 && m ? '0' : '') + s + '\'\''; }
+function roundLoad(kg) { return Math.round(kg / 2.5) * 2.5; }
+/** html : texte déjà échappé. Ajoute la charge ou l'allure calculée après chaque pourcentage. */
+function calcText(html, b, wk) {
+  if (!html || html.indexOf('%') < 0) return html;
+  var refs = (wk && wk.refs) || {}, vma = wk && wk.vma;
+  var ref = b.bench_id ? refs[b.bench_id] : null;
+  var num = '(\\d+(?:[.,]\\d+)?)';
+  var reVma = new RegExp(num + '(?:\\s*(?:-|–)\\s*' + num + ')?\\s*%\\s*(?:de\\s+(?:la\\s+)?)?VMA', 'gi');
+  html = html.replace(reVma, function (m, a, c, off, full) {
+    if (!vma) return m + ' <span class="calc miss">(VMA ?)</span>';
+    var p1 = Number(a.replace(',', '.')), p2 = c ? Number(c.replace(',', '.')) : null;
+    var v1 = vma * p1 / 100, v2 = p2 ? vma * p2 / 100 : null;
+    var out = fmtNum(v1) + (v2 ? '–' + fmtNum(v2) : '') + ' km/h · ' + fmtPace(3600 / v1) + (v2 ? '–' + fmtPace(3600 / v2) : '') + '/km';
+    var line = full.slice(full.lastIndexOf('\n', off) + 1, off);
+    var dm = line.match(/(\d+(?:[.,]\d+)?)\s*(km|m)\b(?!.*\d+(?:[.,]\d+)?\s*(?:km|m)\b)/i);
+    if (dm) {
+      var km = Number(dm[1].replace(',', '.')) / (dm[2].toLowerCase() === 'km' ? 1 : 1000);
+      if (km > 0 && km <= 50) out += ' · ' + fmtDur(km / v1 * 3600) + (v2 ? '–' + fmtDur(km / v2 * 3600) : '') + ' le ' + dm[1] + dm[2];
+    }
+    return m + ' <span class="calc">(' + out + ')</span>';
+  });
+  if (ref && ref.unite === 'weight') {
+    var rePct = new RegExp(num + '(?:\\s*(?:-|–)\\s*' + num + ')?\\s*%(?!\\s*(?:de\\s+(?:la\\s+)?)?VMA)(?!\\s*<span class="calc)', 'gi');
+    html = html.replace(rePct, function (m, a, c) {
+      if (ref.num === null) return m + ' <span class="calc miss">(PR ' + esc(ref.nom) + ' ?)</span>';
+      var p1 = Number(a.replace(',', '.')), p2 = c ? Number(c.replace(',', '.')) : null;
+      if (p1 > 150 || (p2 && p2 > 150)) return m;
+      return m + ' <span class="calc">(' + fmtNum(roundLoad(ref.num * p1 / 100)) + (p2 ? '–' + fmtNum(roundLoad(ref.num * p2 / 100)) : '') + ' kg)</span>';
+    });
+  }
+  return html;
+}
+
 /* ---------- scores ---------- */
 function scoreInfo(id){ return (S.me&&S.me.scores&&S.me.scores[id])||{}; }
 function meta(b){
-  var t=[]; if(b.score) t.push('🎯 '+esc(scoreInfo(b.score).label)); if(b.rpe_cible) t.push('RPE '+b.rpe_cible); if(b.duree) t.push('⏱ '+b.duree+' min');
+  var t=[]; if(b.score) t.push('🎯 '+esc(scoreInfo(b.score).label)); if(b.rpe_cible) t.push('RPE '+b.rpe_cible); if(b.duree) t.push('⏱ '+b.duree+' min'); if(b.bench_id&&b.pr_test) t.push('🏆 Test PR');
   var h=t.length?'<div class="bmeta">'+t.map(function(x){ return '<span>'+x+'</span>'; }).join('')+'</div>':'';
   var mine=b.mon_resultat;
   if(!b.score&&!b.rpe_cible&&!mine&&!b.nb_resultats) return h;
@@ -312,14 +354,33 @@ function resultSheet(id){
 }
 
 /* ---------- benchmarks ---------- */
+var PRCAT='lift';
+function unitSuffix(u){ return u==='weight'?' kg':u==='reps'?' reps':u==='distance'?' m':''; }
 function benchList(){
-  var s=sheetOpen('<h3>🏆 Benchmarks</h3><p class="muted">Tes records sur les tests de référence.</p><div id="bl" class="muted">Chargement…</div><button class="btn light" id="cl" style="margin-top:12px">Fermer</button>');
+  var s=sheetOpen('<h3>🏆 Mes PRs</h3><div id="bl" class="muted">Chargement…</div><button class="btn light" id="cl" style="margin-top:12px">Fermer</button>');
   $('#cl',s).onclick=function(){ s.remove(); };
   api('listBenchmarks').then(function(r){
-    var el=$('#bl',s); el.classList.remove('muted');
-    el.innerHTML=r.benchmarks.length?r.benchmarks.map(function(b){ return '<button class="bm-item" data-b="'+esc(b.id)+'"><b>'+esc(b.nom)+'</b> <span class="muted">· '+esc(scoreInfo(b.unite).label)+'</span><div class="rec">'+(b.mon_record?'🏆 '+esc(b.mon_record.valeur)+' <span class="muted" style="font-weight:500">· '+dnum(b.mon_record.date)+' '+MOIS_C[mi(b.mon_record.date)]+' '+b.mon_record.date.slice(0,4)+'</span>':'<span class="muted" style="font-weight:500">Pas encore de résultat</span>')+'</div></button>'; }).join(''):'<p class="muted">Aucun benchmark pour l\'instant.</p>';
-    [].forEach.call(el.querySelectorAll('[data-b]'),function(x){ x.onclick=function(){ s.remove(); benchSheet(x.getAttribute('data-b')); }; });
+    var p=r.profil||{}; var el=$('#bl',s); el.classList.remove('muted');
+    function draw(){
+      var list=r.benchmarks.filter(function(b){ return b.categorie===PRCAT; }); var gs=[]; list.forEach(function(b){ if(gs.indexOf(b.groupe)<0) gs.push(b.groupe); });
+      el.innerHTML='<div class="pgrid"><div><small>Poids</small><b>'+(p.poids?fmtNum(p.poids)+' kg':'—')+'</b></div><div><small>VMA</small><b>'+(p.vma?fmtNum(p.vma)+' km/h':'—')+'</b></div><div><small>FC max</small><b>'+(p.fc_max||'—')+'</b></div></div>'+
+        '<button class="btn light" id="pf" style="min-height:40px">Modifier mon profil (poids, VMA…)</button>'+
+        '<div class="chips2">'+[['lift','Lift'],['gym','Gym'],['cardio','Cardio'],['benchmark','Benchmarks']].map(function(c){ return '<button data-c="'+c[0]+'"'+(c[0]===PRCAT?' class="on"':'')+'>'+c[1]+'</button>'; }).join('')+'</div>'+
+        gs.map(function(g){ return '<div class="prg">'+esc(g)+'</div>'+list.filter(function(b){ return b.groupe===g; }).map(function(b){ return '<button class="prr" data-b="'+esc(b.id)+'"><span>'+esc(b.nom)+'</span>'+(b.mon_record?'<b>'+esc(b.mon_record.valeur)+unitSuffix(b.unite)+'</b>':'<span class="muted" style="margin:0">—</span>')+'</button>'; }).join(''); }).join('');
+      [].forEach.call(el.querySelectorAll('[data-c]'),function(x){ x.onclick=function(){ PRCAT=x.getAttribute('data-c'); draw(); }; });
+      [].forEach.call(el.querySelectorAll('[data-b]'),function(x){ x.onclick=function(){ s.remove(); benchSheet(x.getAttribute('data-b')); }; });
+      $('#pf',el).onclick=function(){ s.remove(); profileSheet(p); };
+    }
+    draw();
   }).catch(function(e){ $('#bl',s).textContent=e.message; });
+}
+function profileSheet(p){
+  var f=function(k,l,u){ return '<div class="f"><label>'+l+' ('+u+')</label><input id="p_'+k+'" type="number" inputmode="decimal" step="any" value="'+(p[k]==null?'':p[k])+'"></div>'; };
+  var s=sheetOpen('<h3>Mon profil athlète</h3><p class="muted">Ta VMA sert à calculer tes allures quand la séance indique « % VMA ».</p><div class="row2">'+f('poids','Poids','kg')+f('taille','Taille','cm')+'</div><div class="row2">'+f('vma','VMA','km/h')+f('fc_max','FC max','bpm')+'</div>'+f('fc_repos','FC repos','bpm')+
+    '<div class="err"></div><button class="btn" id="ok">Enregistrer</button><button class="btn light" id="cl" style="margin-top:10px">Annuler</button>');
+  $('#cl',s).onclick=function(){ s.remove(); benchList(); };
+  $('#ok',s).onclick=function(){ var d={}; ['poids','taille','vma','fc_max','fc_repos'].forEach(function(k){ d[k]=$('#p_'+k,s).value; });
+    api('saveMyProfile',d).then(function(){ s.remove(); toast('Profil enregistré'); S.week=null; load(true); benchList(); }).catch(function(e){ $('.err',s).textContent=e.message; }); };
 }
 function benchSheet(id){
   var s=sheetOpen('<div id="bd" class="muted">Chargement…</div>');
@@ -330,7 +391,7 @@ function benchSheet(id){
       '<div class="f"><label>Note</label><input id="n" maxlength="500"></div><div class="err"></div><button class="btn" id="ok">Ajouter</button>'+
       '<div class="sec">Mon historique</div>'+(h.historique.length?'<table class="lb">'+h.historique.map(function(r){ return '<tr><td>'+dnum(r.date)+' '+MOIS_C[mi(r.date)]+' '+r.date.slice(0,4)+'</td><td><b>'+esc(r.valeur)+'</b></td><td class="muted">'+esc(r.note||'')+'</td></tr>'; }).join('')+'</table>':'<p class="muted">Aucun résultat.</p>')+
       '<div class="sec">Classement</div>'+(h.classement.length?'<table class="lb">'+h.classement.map(function(r){ return '<tr'+(r.moi?' class="me"':'')+'><td>'+r.rang+'</td><td>'+esc(r.nom)+'</td><td><b>'+esc(r.valeur)+'</b></td></tr>'; }).join('')+'</table>':'<p class="muted">Pas encore de classement.</p>')+
-      '<button class="btn light" id="bk" style="margin-top:14px">← Tous les benchmarks</button>';
+      '<button class="btn light" id="bk" style="margin-top:14px">← Tous mes PRs</button>';
     $('#bk',s).onclick=function(){ s.remove(); benchList(); };
     $('#ok',s).onclick=function(){ var bt=this; bt.disabled=true; api('saveBenchResult',id,{valeur:$('#v',s).value,date:$('#d',s).value,note:$('#n',s).value}).then(function(){ s.remove(); toast('Résultat ajouté 🏆'); benchSheet(id); }).catch(function(e){ bt.disabled=false; $('.err',s).textContent=e.message; }); };
   }).catch(function(e){ $('#bd',s).textContent=e.message; });
