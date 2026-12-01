@@ -251,9 +251,11 @@ function load(force){
   if(cached){ S.week=cached; drawDays(); drawDay(); }
   if(!S.online && !force){ if(!cached){ var m=$('#main'); if(m) m.innerHTML='<div class="empty"><b>Hors ligne</b>Cette semaine n\'a pas encore été chargée sur ce téléphone.</div>'; } return; }
   var p=S.prog, mo=S.monday;
-  api('getWeek',p,mo).then(function(w){ set(k,JSON.stringify(w)); pruneCache(); if(p!==S.prog||mo!==S.monday) return; S.week=w; drawDays(); drawDay(); if(force) toast('À jour'); })
+  api('getWeek',p,mo).then(function(w){ set(k,JSON.stringify(w)); pruneCache(); if(p!==S.prog||mo!==S.monday) return; S.week=w; drawDays(); drawDay(); if(force) toast('À jour'); prefetch(p,add(mo,-7)); prefetch(p,add(mo,7)); })
     .catch(function(e){ if(!S.token) return; if(!cached){ var m=$('#main'); if(m) m.innerHTML='<div class="empty"><b>Impossible de charger</b>'+esc(e.message)+'</div>'; } else toast(e.message,true); });
 }
+var PF={};
+function prefetch(p,mo){ var k='w_'+p+'_'+mo; if(PF[k]&&Date.now()-PF[k]<120000) return; PF[k]=Date.now(); api('getWeek',p,mo).then(function(w){ set(k,JSON.stringify(w)); }).catch(function(){}); }
 function pruneCache(){ try{ var ks=[]; for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k.indexOf('om_w_')===0) ks.push(k); } if(ks.length>40){ ks.sort(); ks.slice(0,ks.length-40).forEach(function(k){ localStorage.removeItem(k); }); } }catch(e){} }
 function goWeek(m){ S.monday=m; var t=today(); S.day=(t>=m&&t<=add(m,6))?(new Date(P(t)).getUTCDay()+6)%7:0; S.week=null; var wl=$('.wl'); if(wl) wl.innerHTML='Semaine '+isoWeek(m)+'<small>'+range(m)+'</small>'; drawDays(); var mn=$('#main'); if(mn) mn.innerHTML='<div class="loading">Chargement…</div>'; load(); }
 function drawDays(){
