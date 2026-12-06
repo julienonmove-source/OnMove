@@ -100,6 +100,19 @@ main{padding:4px 12px calc(30px + var(--safe-b))}
 .f select,.f textarea{width:100%;font-size:16px;border:1px solid var(--line);background:#fff;border-radius:12px;padding:12px 14px;font-family:inherit}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .chk2{display:flex;align-items:center;gap:8px;font-size:15px;margin:4px 0 10px}.chk2 input{width:20px;height:20px}
+/* bibliothèque */
+.bib{position:fixed;inset:0;background:var(--bg,#f6f7f9);z-index:20;display:flex;flex-direction:column}
+.bib .bh{background:var(--ink);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;align-items:center;gap:10px}
+.bib .bh b{font-size:17px;flex:1}.bib .bh button{background:transparent;border:0;color:#fff;font-size:22px;padding:4px 8px}
+.bib .bf{padding:10px 12px 0;background:#fff;border-bottom:1px solid var(--line)}
+.bib .bf input{width:100%;font-size:16px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-family:inherit}
+.bib .bl{flex:1;overflow:auto;padding:12px 12px calc(16px + var(--safe-b))}
+.bib .cnt{font-size:13px;color:var(--ink2);margin:0 2px 8px}
+.bib .bloc{position:relative}.bib .bloc.fav{box-shadow:0 0 0 2px #f5b301 inset}
+.bib .bsrc{font-size:12px;color:var(--ink2);display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;padding-right:28px}.bib .bsrc b{text-transform:uppercase;font-size:11px;color:var(--ink)}
+.bib .star{position:absolute;top:6px;right:6px;border:0;background:transparent;font-size:22px;color:#b8860b;padding:2px 6px}
+.bib .more{display:block;width:100%;margin-top:4px;border:0;background:transparent;color:var(--accent,#1f6feb);font-weight:700;padding:6px 0;text-align:left;font-size:14px}
+.bib .chips2 button.fav.on{background:#f5b301;color:#1f2937;border-color:#f5b301}
 /* panneau compte */
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20;display:flex;align-items:flex-end}
 .sheet .in{background:#fff;width:100%;border-radius:18px 18px 0 0;padding:18px 18px calc(18px + var(--safe-b));max-height:85vh;overflow:auto}
@@ -236,7 +249,7 @@ function boot(){
 function render(){
   var progs=S.me.programmes||[];
   var h='<header><div class="hrow"><img class="hlogo" src="icons/logo-blanc.png" alt="ON-MOVE"><div class="spacer"></div>'+
-    '<button class="ibtn" id="bm" aria-label="Mes PRs">🏆</button><button class="ibtn" id="rf" aria-label="Actualiser">↻</button><button class="ibtn" id="ac" aria-label="Mon compte">☰</button></div>'+
+    '<button class="ibtn" id="bib" aria-label="Bibliothèque des WOD">📚</button><button class="ibtn" id="bm" aria-label="Mes PRs">🏆</button><button class="ibtn" id="rf" aria-label="Actualiser">↻</button><button class="ibtn" id="ac" aria-label="Mon compte">☰</button></div>'+
     (progs.length>1?'<div class="progs">'+progs.map(function(p){ return '<button class="pchip'+(p.id===S.prog?' on':'')+'" data-p="'+esc(p.id)+'"><i style="background:'+esc(p.couleur)+'"></i>'+esc(p.nom)+'</button>'; }).join('')+'</div>':
      (progs[0]?'<div class="progs"><span class="pchip on"><i style="background:'+esc(progs[0].couleur)+'"></i>'+esc(progs[0].nom)+'</span></div>':''))+
     '</header>'+(S.online?'':'<div class="offline">Hors ligne : affichage des données déjà chargées</div>');
@@ -250,7 +263,7 @@ function render(){
   [].forEach.call(document.querySelectorAll('[data-p]'),function(b){ b.onclick=function(){ S.prog=b.getAttribute('data-p'); set('prog',S.prog); S.week=null; render(); load(); }; });
   drawDays(); drawDay();
 }
-function bindHead(){ $('#rf').onclick=function(){ load(true); }; $('#ac').onclick=account; $('#bm').onclick=benchList; }
+function bindHead(){ $('#rf').onclick=function(){ load(true); }; $('#ac').onclick=account; $('#bm').onclick=benchList; var bb=$('#bib'); if(bb) bb.onclick=biblio; }
 function key(){ return 'w_'+S.prog+'_'+S.monday; }
 function load(force){
   var k=key(), cached=getJ(k);
@@ -281,6 +294,58 @@ function drawDay(){
   m.innerHTML=h;
   [].forEach.call(m.querySelectorAll('[data-res]'),function(x){ x.onclick=function(){ resultSheet(x.getAttribute('data-res')); }; });
 }
+/* ---------- Bibliothèque des WOD ---------- */
+var FMTS=['AMRAP','For Time','EMOM / Every','Intervalles','Relais / Monostructural','Autre'];
+var BB={data:null,q:'',team:'',fav:false,fmt:'',n:40};
+function bnorm(t){ return String(t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
+function biblio(){
+  var adm={}; (S.me.programmes||[]).forEach(function(p){ if(p.role==='admin') adm[p.id]=1; });
+  var s=document.createElement('div'); s.className='bib';
+  s.innerHTML='<div class="bh"><b>📚 Bibliothèque des WOD</b><button id="bx" aria-label="Fermer">✕</button></div>'+
+    '<div class="bf"><input type="search" id="bq" placeholder="Rechercher (AMRAP, row, synchro…)" value="'+esc(BB.q)+'"><div class="chips2" id="bt"></div><div class="chips2" id="bfm"></div></div>'+
+    '<div class="bl" id="bl"><div class="loading">Chargement de tous les WOD…</div></div>';
+  document.body.appendChild(s); document.body.style.overflow='hidden';
+  function close(){ s.remove(); document.body.style.overflow=''; }
+  $('#bx',s).onclick=close;
+  var tq; $('#bq',s).oninput=function(){ var v=this.value; clearTimeout(tq); tq=setTimeout(function(){ BB.q=v; BB.n=40; draw(); },250); };
+  function prep(d){ d.wods.forEach(function(w){ w.h=bnorm(w[3]+' '+w[4]+' '+w[5]); }); BB.data=d; }
+  if(BB.data) draw();
+  else { var c=getJ('biblio'); if(c){ prep(c); draw(); } }
+  if(S.online) api('listWods').then(function(d){ try{ set('biblio',JSON.stringify(d)); }catch(e){} prep(d); draw(); }).catch(function(e){
+    if(!BB.data) $('#bl',s).innerHTML='<div class="empty"><b>Bibliothèque indisponible</b>'+esc(/inconnue/.test(e.message)?'La bibliothèque arrive bientôt sur le téléphone : le serveur doit encore être mis à jour.':e.message)+'</div>'; });
+  else if(!BB.data) $('#bl',s).innerHTML='<div class="empty"><b>Hors ligne</b>La bibliothèque n\'a pas encore été chargée sur ce téléphone.</div>';
+  function draw(){
+    var d=BB.data, words=bnorm(BB.q).split(/\s+/).filter(Boolean);
+    var base=d.wods.filter(function(w){ if(BB.fav&&!w[9]) return false; return words.every(function(x){ return w.h.indexOf(x)>=0; }); });
+    var nT=base.filter(function(w){ return w[7]; }).length, nF=d.wods.filter(function(w){ return w[9]; }).length;
+    $('#bt',s).innerHTML=[['','Tous',base.length],['team','👥 Team',nT],['solo','Individuel',base.length-nT]].map(function(c){ return '<button class="'+(BB.team===c[0]?'on':'')+'" data-t="'+c[0]+'">'+c[1]+' ('+c[2]+')</button>'; }).join('')+
+      '<button class="fav'+(BB.fav?' on':'')+'" data-fv>⭐ Favoris ('+nF+')</button>';
+    var t2=base.filter(function(w){ return !BB.team||(BB.team==='team')===!!w[7]; }), cn={};
+    t2.forEach(function(w){ cn[w[6]]=(cn[w[6]]||0)+1; });
+    $('#bfm',s).innerHTML='<button class="'+(!BB.fmt?'on':'')+'" data-f="">Tous formats</button>'+FMTS.filter(function(f){ return cn[f]; }).map(function(f){ return '<button class="'+(BB.fmt===f?'on':'')+'" data-f="'+esc(f)+'">'+esc(f)+' ('+cn[f]+')</button>'; }).join('');
+    [].forEach.call(s.querySelectorAll('[data-t]'),function(b){ b.onclick=function(){ BB.team=b.getAttribute('data-t'); BB.n=40; draw(); }; });
+    [].forEach.call(s.querySelectorAll('#bfm [data-f]'),function(b){ b.onclick=function(){ BB.fmt=b.getAttribute('data-f'); BB.n=40; draw(); }; });
+    $('[data-fv]',s).onclick=function(){ BB.fav=!BB.fav; BB.n=40; draw(); };
+    var vis=t2.filter(function(w){ return !BB.fmt||w[6]===BB.fmt; });
+    vis.sort(function(x,y){ return (y[9]-x[9])||(x[2]<y[2]?1:x[2]>y[2]?-1:0); });
+    var el=$('#bl',s);
+    if(!vis.length){ el.innerHTML='<div class="empty"><b>Aucun résultat</b>Essaie un autre mot ou un autre filtre.</div>'; return; }
+    el.innerHTML='<div class="cnt">'+vis.length+' WOD'+(vis.length>1?'s':'')+' · favoris en tête, puis du plus récent au plus ancien</div>'+vis.slice(0,BB.n).map(function(w){
+      var ls=String(w[4]).split('\n'), long=ls.length>5;
+      return '<div class="bloc t-'+esc(w[8])+(w[9]?' fav':'')+'" data-id="'+esc(w[0])+'">'+(adm[w[1]]?'<button class="star" data-st>'+(w[9]?'★':'☆')+'</button>':(w[9]?'<span class="star">★</span>':''))+
+        '<div class="bsrc"><b>'+esc(w[6])+(w[7]?' · 👥 Team':'')+'</b><span>'+esc(d.progs[w[1]]||'')+' · '+w[2].slice(8,10)+'/'+w[2].slice(5,7)+'/'+w[2].slice(0,4)+'</span></div>'+
+        '<div class="bt">'+linkify(w[3])+'</div><div class="bc" data-c>'+linkify(long?ls.slice(0,5).join('\n')+'\n…':w[4])+'</div>'+
+        (long||w[5]?'<button class="more" data-m>Voir tout</button>':'')+'</div>';
+    }).join('')+(vis.length>BB.n?'<button class="btn light" id="bp">Afficher plus ('+(vis.length-BB.n)+')</button>':'');
+    var bp=$('#bp',el); if(bp) bp.onclick=function(){ BB.n+=40; draw(); };
+    [].forEach.call(el.querySelectorAll('.bloc'),function(c){
+      var id=c.getAttribute('data-id'), w=d.wods.filter(function(x){ return x[0]===id; })[0];
+      var m=$('[data-m]',c); if(m) m.onclick=function(){ var open=m.textContent==='Voir tout'; $('[data-c]',c).innerHTML=open?linkify(w[4])+(w[5]?'<div class="tips" style="margin-top:8px">💡 '+linkify(w[5])+'</div>':''):linkify(String(w[4]).split('\n').slice(0,5).join('\n')+'\n…'); m.textContent=open?'Réduire':'Voir tout'; };
+      var st=$('[data-st]',c); if(st) st.onclick=function(){ api('toggleFavori',id).then(function(on){ w[9]=on?1:0; toast(on?'⭐ Ajouté aux favoris':'Retiré des favoris'); draw(); }).catch(function(e){ toast(e.message,true); }); };
+    });
+  }
+}
+
 /* swipe gauche / droite pour changer de jour */
 (function(){ var x0=null,y0=null; document.addEventListener('touchstart',function(e){ if(!e.target.closest('main')) return; x0=e.touches[0].clientX; y0=e.touches[0].clientY; },{passive:true});
   document.addEventListener('touchend',function(e){ if(x0===null) return; var dx=e.changedTouches[0].clientX-x0, dy=e.changedTouches[0].clientY-y0; x0=null;
